@@ -1,0 +1,24 @@
+# docker compose up --build   ->  http://localhost:8000  (demo logins on the sign-in page)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: factoryflow
+      POSTGRES_PASSWORD: factoryflow
+      POSTGRES_DB: factoryflow
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factoryflow"]
+      interval: 3s
+      retries: 20
+    volumes: [pgdata:/var/lib/postgresql/data]
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql+psycopg2://factoryflow:factoryflow@db:5432/factoryflow
+      SECRET_KEY: ${SECRET_KEY:-change-this-demo-secret-to-a-long-random-string}
+      FACTORYFLOW_DEMO: "1"
+    ports: ["8000:8000"]
+volumes:
+  pgdata:

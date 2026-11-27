@@ -1,0 +1,7 @@
+.venv
+**/node_modules
+frontend/dist
+backend/data
+demo
+screenshots
+.git

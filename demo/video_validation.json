@@ -1,0 +1,140 @@
+{
+  "file": "demo/FactoryFlow_Demo.mp4",
+  "size_mb": 28.6,
+  "duration_s": 342.5,
+  "duration_mmss": "5:42",
+  "within_4_to_6_min": true,
+  "within_8_min_limit": true,
+  "width": 1920,
+  "height": 1080,
+  "fps": 30.0,
+  "video_codec": "h264",
+  "profile": "High",
+  "pix_fmt": "yuv420p",
+  "audio_codec": "aac",
+  "audio_channels": 2,
+  "narration": true,
+  "full_decode_errors": null,
+  "scenes": {
+    "s01_intro": {
+      "title": "Introduction",
+      "kind": "card",
+      "trim": 1.581,
+      "length": 25.106,
+      "audio": 24.20425,
+      "console_errors": []
+    },
+    "s02_login_dashboard": {
+      "title": "Login, roles and owner dashboard",
+      "kind": "desktop",
+      "trim": 0.026,
+      "length": 25.983,
+      "audio": 25.082563,
+      "console_errors": []
+    },
+    "s03_purchase": {
+      "title": "Step 1: purchase of flour",
+      "kind": "desktop",
+      "trim": 0.027,
+      "length": 20.846,
+      "audio": 19.944375,
+      "console_errors": []
+    },
+    "s04_start_run": {
+      "title": "Step 2: BOM and material issue",
+      "kind": "desktop",
+      "trim": 0.018,
+      "length": 24.514,
+      "audio": 23.613125,
+      "console_errors": []
+    },
+    "s05_complete_run": {
+      "title": "Step 3: output, wastage and variance",
+      "kind": "desktop",
+      "trim": 0.029,
+      "length": 28.404,
+      "audio": 27.502479,
+      "console_errors": []
+    },
+    "s06_salesman_a": {
+      "title": "Step 4: salesman order on mobile",
+      "kind": "mobile",
+      "trim": 0.022,
+      "length": 19.963,
+      "audio": 19.062021,
+      "console_errors": []
+    },
+    "s07_admin_invoice": {
+      "title": "Step 5: approval, GST invoice and dispatch",
+      "kind": "desktop",
+      "trim": 0.021,
+      "length": 37.843,
+      "audio": 36.941396,
+      "console_errors": []
+    },
+    "s08_salesman_b": {
+      "title": "Step 6: Distributor B order",
+      "kind": "mobile",
+      "trim": 0.027,
+      "length": 12.362,
+      "audio": 11.039521,
+      "console_errors": []
+    },
+    "s09_shortage": {
+      "title": "Step 6: insufficient stock handling",
+      "kind": "desktop",
+      "trim": 0.033,
+      "length": 17.711,
+      "audio": 16.684479,
+      "console_errors": []
+    },
+    "s10_payment": {
+      "title": "Step 7: payment and outstanding",
+      "kind": "desktop",
+      "trim": 0.026,
+      "length": 14.644,
+      "audio": 11.329771,
+      "console_errors": []
+    },
+    "s11_costing": {
+      "title": "Step 8: overheads and cost per packet",
+      "kind": "desktop",
+      "trim": 0.035,
+      "length": 25.064,
+      "audio": 21.639438,
+      "console_errors": []
+    },
+    "s12_inventory": {
+      "title": "Inventory ledger, traceability and alerts",
+      "kind": "desktop",
+      "trim": 0.056,
+      "length": 30.45,
+      "audio": 26.18475,
+      "console_errors": []
+    },
+    "s13_reports": {
+      "title": "Step 9: reports, exports and audit trail",
+      "kind": "desktop",
+      "trim": 0.048,
+      "length": 28.171,
+      "audio": 27.270271,
+      "console_errors": []
+    },
+    "s14_checks": {
+      "title": "Benchmark verification",
+      "kind": "desktop",
+      "trim": 0.078,
+      "length": 14.461,
+      "audio": 11.769958,
+      "console_errors": []
+    },
+    "s15_outro": {
+      "title": "Conclusion",
+      "kind": "card",
+      "trim": 1.687,
+      "length": 16.957,
+      "audio": 16.054042000000003,
+      "console_errors": []
+    }
+  }
+}

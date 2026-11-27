@@ -1,0 +1,224 @@
+"""Render any report (see reports.py) to CSV, Excel or PDF, and build invoice PDFs."""
+from __future__ import annotations
+
+import csv
+import io
+from xml.sax.saxutils import escape
+from datetime import date
+from decimal import Decimal
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+NAVY = colors.HexColor("#0B1F3A")
+TEAL = colors.HexColor("#0E9F9A")
+
+
+def fmt(v, typ="text"):
+    if v is None:
+        return ""
+    if isinstance(v, date):
+        return v.strftime("%d-%m-%Y")
+    if isinstance(v, Decimal):
+        if typ == "money":
+            return f"{v:,.2f}"
+        if typ == "pct":
+            return f"{v:.2f}"
+        return f"{v.normalize():f}" if v == v.to_integral() else f"{v:f}".rstrip("0").rstrip(".")
+    return str(v)
+
+
+def _period(rep):
+    p = rep.get("period") or {}
+    f, t = p.get("from"), p.get("to")
+    if not f and not t:
+        return "All dates"
+    return f"{fmt(f) or 'start'} to {fmt(t) or 'today'}"
+
+
+def to_csv(rep: dict) -> bytes:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([rep.get("company", ""), rep["title"], _period(rep)])
+    for sec in rep["sections"]:
+        w.writerow([])
+        w.writerow([sec["title"]])
+        w.writerow([c["label"] for c in sec["columns"]])
+        for r in sec["rows"]:
+            w.writerow([fmt(r.get(c["key"]), c["type"]).replace(",", "") if c["type"] == "money" else fmt(r.get(c["key"]), c["type"])
+                        for c in sec["columns"]])
+        if sec.get("totals"):
+            w.writerow(["TOTAL" if i == 0 else fmt(sec["totals"].get(c["key"]), c["type"]).replace(",", "")
+                        if c["key"] in sec["totals"] else "" for i, c in enumerate(sec["columns"])])
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def to_xlsx(rep: dict) -> bytes:
+    wb = Workbook()
+    wb.remove(wb.active)
+    head_fill = PatternFill("solid", fgColor="0B1F3A")
+    for n, sec in enumerate(rep["sections"], 1):
+        ws = wb.create_sheet((f"{n}. " + sec["title"])[:31].replace("/", "-").replace(":", ""))
+        ws.append([f"{rep.get('company', '')} | {rep['title']} | {_period(rep)}"])
+        ws["A1"].font = Font(bold=True, size=12)
+        ws.append([sec["title"]])
+        ws.append([c["label"] for c in sec["columns"]])
+        for cell in ws[3]:
+            cell.font, cell.fill, cell.alignment = Font(bold=True, color="FFFFFF"), head_fill, Alignment(wrap_text=True)
+        for r in sec["rows"]:
+            row = []
+            for c in sec["columns"]:
+                v = r.get(c["key"])
+                row.append(float(v) if isinstance(v, Decimal) else v)  # Excel cells are binary floats by nature
+            ws.append(row)
+        if sec.get("totals"):
+            ws.append(["TOTAL" if i == 0 else float(sec["totals"][c["key"]]) if c["key"] in sec["totals"] else None
+                       for i, c in enumerate(sec["columns"])])
+            for cell in ws[ws.max_row]:
+                cell.font = Font(bold=True)
+        for i, c in enumerate(sec["columns"], 1):
+            col = ws.cell(row=3, column=i).column_letter
+            ws.column_dimensions[col].width = max(10, min(40, len(c["label"]) + 4))
+            if c["type"] == "money":
+                for row in ws.iter_rows(min_row=4, min_col=i, max_col=i):
+                    row[0].number_format = "#,##0.00"
+            if c["type"] == "date":
+                for row in ws.iter_rows(min_row=4, min_col=i, max_col=i):
+                    row[0].number_format = "dd-mm-yyyy"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _styles():
+    ss = getSampleStyleSheet()
+    return {
+        "title": ParagraphStyle("t", parent=ss["Title"], textColor=NAVY, fontSize=15, spaceAfter=2),
+        "h": ParagraphStyle("h", parent=ss["Heading3"], textColor=NAVY, fontSize=10.5, spaceBefore=8, spaceAfter=4),
+        "cell": ParagraphStyle("c", parent=ss["BodyText"], fontSize=6.8, leading=8),
+        "small": ParagraphStyle("s", parent=ss["BodyText"], fontSize=8, leading=10, textColor=colors.HexColor("#475569")),
+        "body": ParagraphStyle("b", parent=ss["BodyText"], fontSize=9, leading=12),
+    }
+
+
+def _t(text) -> str:
+    """Escape for ReportLab paragraphs; the built-in fonts have no rupee glyph."""
+    return escape(str(text)).replace("₹", "Rs. ")
+
+
+def to_pdf(rep: dict) -> bytes:
+    st = _styles()
+    out = io.BytesIO()
+    doc = SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm,
+                            topMargin=10 * mm, bottomMargin=10 * mm, title=rep["title"])
+    story = [Paragraph(_t(f"{rep.get('company', '')}: {rep['title']}"), st["title"]),
+             Paragraph(f"Period: {_period(rep)} &nbsp;&nbsp; Generated by FactoryFlow on {date.today():%d-%m-%Y}", st["small"])]
+    if rep.get("note"):
+        story.append(Paragraph(_t(rep["note"]), st["small"]))
+    width = landscape(A4)[0] - 20 * mm
+    for sec in rep["sections"]:
+        story.append(Paragraph(_t(sec["title"]), st["h"]))
+        cols = sec["columns"]
+        data = [[Paragraph(f"<b>{c['label']}</b>", st["cell"]) for c in cols]]
+        for r in sec["rows"]:
+            data.append([Paragraph(_t(fmt(r.get(c["key"]), c["type"])), st["cell"]) for c in cols])
+        if not sec["rows"]:
+            data.append([Paragraph("No records in this period", st["cell"])] + [""] * (len(cols) - 1))
+        if sec.get("totals") and sec["rows"]:
+            data.append([Paragraph("<b>TOTAL</b>" if i == 0 else f"<b>{fmt(sec['totals'][c['key']], c['type'])}</b>"
+                                   if c["key"] in sec["totals"] else "", st["cell"]) for i, c in enumerate(cols)])
+        t = Table(data, colWidths=[width / len(cols)] * len(cols), repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
+            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#CBD5E1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+        ]))
+        story.append(t)
+    doc.build(story)
+    return out.getvalue()
+
+
+# --------------------------------------------------------------------------- invoice PDF
+def _words(n: int) -> str:
+    ones = "Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen " \
+           "Seventeen Eighteen Nineteen".split()
+    tens = "_ _ Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety".split()
+
+    def two(x):
+        return ones[x] if x < 20 else tens[x // 10] + ("" if x % 10 == 0 else " " + ones[x % 10])
+
+    def three(x):
+        h, r = divmod(x, 100)
+        return (ones[h] + " Hundred" + (" " + two(r) if r else "")) if h else two(r)
+    if n == 0:
+        return "Zero"
+    parts = []
+    for div, name in ((10**7, "Crore"), (10**5, "Lakh"), (1000, "Thousand")):
+        q, n = divmod(n, div)
+        if q:
+            parts.append(f"{three(q)} {name}")
+    if n:
+        parts.append(three(n))
+    return " ".join(parts)
+
+
+def invoice_pdf(inv, company: dict, credit_note=None) -> bytes:
+    st = _styles()
+    out = io.BytesIO()
+    doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=12 * mm,
+                            bottomMargin=12 * mm, title=f"Tax Invoice {inv.number}")
+    W = A4[0] - 28 * mm
+    head = Table([[Paragraph(f"<font size=15 color='#0B1F3A'><b>{company['name']}</b></font><br/>"
+                             f"{company['address']}<br/>GSTIN: <b>{company['gstin']}</b> &nbsp; State: {company['state']} "
+                             f"({company['state_code']})", st["body"]),
+                   Paragraph("<font size=14 color='#0E9F9A'><b>TAX INVOICE</b></font><br/>"
+                             + ("<font color='red'><b>CANCELLED: see credit note "
+                                f"{credit_note.number}</b></font><br/>" if credit_note else "")
+                             + f"Invoice No: <b>{inv.number}</b><br/>Date: {inv.date:%d-%m-%Y}<br/>"
+                             f"Due date: {inv.due_date:%d-%m-%Y}", st["body"])]],
+                 colWidths=[W * 0.6, W * 0.4])
+    head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), 1.2, NAVY),
+                              ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+    c = inv.customer
+    from .reports import STATES
+    bill = Paragraph(f"<b>Bill to / Ship to</b><br/>{_t(inv.customer_name)}<br/>{_t(c.address or '')}<br/>"
+                     f"GSTIN: {inv.customer_gstin or 'Unregistered'}<br/>Place of supply: {inv.place_of_supply}-"
+                     f"{STATES.get(inv.place_of_supply, '')} ({'Intra-state' if inv.supply_type == 'INTRA' else 'Inter-state'})",
+                     st["body"])
+    intra = inv.supply_type == "INTRA"
+    hdr = ["#", "Description", "HSN", "Qty (pkt)", "Rate", "Taxable", "GST %"] + (["CGST", "SGST"] if intra else ["IGST"]) + ["Amount"]
+    rows = [hdr]
+    for i, l in enumerate(inv.lines, 1):
+        rows.append([str(i), l.description, l.hsn_code, fmt(l.qty), fmt(l.rate, "money"), fmt(l.taxable, "money"),
+                     fmt(l.gst_rate, "pct")] + ([fmt(l.cgst, "money"), fmt(l.sgst, "money")] if intra
+                                                 else [fmt(l.igst, "money")]) + [fmt(l.total, "money")])
+    widths = [7 * mm, 36 * mm, 17 * mm, 15 * mm, 15 * mm, 21 * mm, 12 * mm] + ([18 * mm, 18 * mm] if intra else [22 * mm])
+    widths.append(W - sum(widths))
+    lt = Table(rows, colWidths=widths)
+    lt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), NAVY), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                            ("FONTSIZE", (0, 0), (-1, -1), 8), ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#CBD5E1")),
+                            ("ALIGN", (3, 1), (-1, -1), "RIGHT")]))
+    tot_rows = [["Taxable value", fmt(inv.taxable, "money")]]
+    if intra:
+        tot_rows += [["CGST", fmt(inv.cgst, "money")], ["SGST", fmt(inv.sgst, "money")]]
+    else:
+        tot_rows += [["IGST", fmt(inv.igst, "money")]]
+    tot_rows += [["Round off", fmt(inv.round_off, "money")], ["Invoice total (Rs.)", fmt(inv.total, "money")]]
+    tt = Table(tot_rows, colWidths=[40 * mm, 30 * mm], hAlign="RIGHT")
+    tt.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 9), ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+                            ("LINEABOVE", (0, -1), (-1, -1), 1, NAVY), ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")]))
+    rupees = int(inv.total)
+    story = [head, Spacer(1, 6), bill, Spacer(1, 8), lt, Spacer(1, 6), tt, Spacer(1, 6),
+             Paragraph(f"Amount in words: <b>Rupees {_words(rupees)} Only</b>", st["body"]), Spacer(1, 4),
+             Paragraph(f"Tax payable on reverse charge: No. &nbsp; Payment terms: {c.credit_days} days.", st["small"]),
+             Spacer(1, 18), Paragraph(f"For {company['name']}<br/><br/>Authorised signatory", st["body"]),
+             Spacer(1, 10), Paragraph("Computer-generated invoice from FactoryFlow (demo data, not a real tax document).",
+                                      st["small"])]
+    doc.build(story)
+    return out.getvalue()
